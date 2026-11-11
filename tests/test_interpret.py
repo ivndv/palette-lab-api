@@ -47,18 +47,23 @@ def test_interpret_prompt_vacio(client) -> None:
     res = client.post("/interpret", json={"prompt": ""})
 
     assert res.status_code == 422
+    assert res.json()["code"] == "validation_error"
 
 
 def test_interpret_prompt_largo(client) -> None:
     res = client.post("/interpret", json={"prompt": "x" * 241})
 
     assert res.status_code == 400
+    assert res.json()["code"] == "prompt_too_long"
+    assert res.json()["message"] == "La descripción es demasiado larga."
 
 
 def test_interpret_prompt_en_blanco(client) -> None:
     res = client.post("/interpret", json={"prompt": "   "})
 
     assert res.status_code == 400
+    assert res.json()["code"] == "prompt_empty"
+    assert res.json()["message"] == "La descripción no puede estar vacía."
 
 
 def test_interpret_error_de_ia(client, monkeypatch) -> None:
@@ -70,6 +75,7 @@ def test_interpret_error_de_ia(client, monkeypatch) -> None:
     res = client.post("/interpret", json={"prompt": "café"})
 
     assert res.status_code == 502
+    assert res.json()["code"] == "ai_error"
 
 
 def test_interpret_receta_invalida(client, monkeypatch) -> None:
@@ -81,6 +87,7 @@ def test_interpret_receta_invalida(client, monkeypatch) -> None:
     res = client.post("/interpret", json={"prompt": "café"})
 
     assert res.status_code == 502
+    assert res.json()["code"] == "ai_invalid_recipe"
 
 
 def test_interpret_error_rate_limit(client, monkeypatch) -> None:
@@ -92,6 +99,7 @@ def test_interpret_error_rate_limit(client, monkeypatch) -> None:
     res = client.post("/interpret", json={"prompt": "café"})
 
     assert res.status_code == 429
+    assert res.json()["code"] == "ai_rate_limited"
 
 
 def test_interpret_error_timeout(client, monkeypatch) -> None:
@@ -104,6 +112,7 @@ def test_interpret_error_timeout(client, monkeypatch) -> None:
     res = client.post("/interpret", json={"prompt": "café"})
 
     assert res.status_code == 504
+    assert res.json()["code"] == "ai_timeout"
 
 
 def test_interpret_error_conexion(client, monkeypatch) -> None:
@@ -116,6 +125,7 @@ def test_interpret_error_conexion(client, monkeypatch) -> None:
     res = client.post("/interpret", json={"prompt": "café"})
 
     assert res.status_code == 503
+    assert res.json()["code"] == "ai_unavailable"
 
 
 def test_cache_evita_repetir_la_ia(monkeypatch) -> None:
@@ -149,4 +159,5 @@ def test_interpret_rate_limit(client, monkeypatch) -> None:
 
     assert first.status_code == 200
     assert second.status_code == 429
+    assert second.json()["code"] == "rate_limited"
     assert second.headers["Retry-After"].isdigit()

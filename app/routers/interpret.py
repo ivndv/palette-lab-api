@@ -1,11 +1,12 @@
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from openai import APIConnectionError, APITimeoutError, BadRequestError, RateLimitError
 from pydantic import ValidationError
 
 from app.core.config import settings
 from app.dependencies.security import verificar_api_key
+from app.errors import ApiError
 from app.rate_limit import limitar_peticiones
 from app.schemas.interpret import PeticionInterpretacion, RespuestaInterpretacion
 from app.services.ia import interpretar_palette
@@ -25,43 +26,57 @@ async def interpret(peticion: PeticionInterpretacion) -> RespuestaInterpretacion
     prompt = peticion.prompt.strip()
 
     if not prompt:
-        raise HTTPException(status_code=400, detail="La descripción no puede estar vacía.")
+        raise ApiError(
+            status_code=400,
+            code="prompt_empty",
+            message="La descripción no puede estar vacía.",
+        )
 
     if len(prompt) > settings.max_prompt_length:
-        raise HTTPException(status_code=400, detail="La descripción es demasiado larga.")
+        raise ApiError(
+            status_code=400,
+            code="prompt_too_long",
+            message="La descripción es demasiado larga.",
+        )
 
     # 2. Pide la receta a la IA y traduce sus fallos a HTTP
     try:
         return await interpretar_palette(prompt)
     except RateLimitError as exc:
-        raise HTTPException(
+        raise ApiError(
             status_code=429,
-            detail="La IA alcanzó su límite. Inténtalo más tarde.",
+            code="ai_rate_limited",
+            message="La IA alcanzó su límite. Inténtalo más tarde.",
         ) from exc
     except APITimeoutError as exc:
-        raise HTTPException(
+        raise ApiError(
             status_code=504,
-            detail="La IA tardó demasiado en responder.",
+            code="ai_timeout",
+            message="La IA tardó demasiado en responder.",
         ) from exc
     except APIConnectionError as exc:
-        raise HTTPException(
+        raise ApiError(
             status_code=503,
-            detail="No se pudo conectar con la IA.",
+            code="ai_unavailable",
+            message="No se pudo conectar con la IA.",
         ) from exc
     except BadRequestError as exc:
         logger.error("Groq rechazó la petición: %s", exc)
-        raise HTTPException(
+        raise ApiError(
             status_code=502,
-            detail="La IA rechazó la petición.",
+            code="ai_bad_request",
+            message="La IA rechazó la petición.",
         ) from exc
     except (ValueError, ValidationError) as exc:
-        raise HTTPException(
+        raise ApiError(
             status_code=502,
-            detail="La IA devolvió una receta inválida.",
+            code="ai_invalid_recipe",
+            message="La IA devolvió una receta inválida.",
         ) from exc
     except Exception as exc:
         logger.exception("Fallo inesperado al interpretar la paleta")
-        raise HTTPException(
+        raise ApiError(
             status_code=502,
-            detail="La IA no respondió correctamente.",
+            code="ai_error",
+            message="La IA no respondió correctamente.",
         ) from exc

@@ -18,6 +18,7 @@ def test_interpret_sin_api_key(client, monkeypatch) -> None:
 
     res = client.post("/interpret", json={"prompt": "café artesanal"})
     assert res.status_code == 401
+    assert res.json()["code"] == "invalid_api_key"
 
     res = client.post(
         "/interpret",
@@ -32,3 +33,4 @@ def test_interpret_sin_api_key(client, monkeypatch) -> None:
         headers={"X-API-Key": "incorrecta"},
     )
     assert res.status_code == 401
+    assert res.json()["code"] == "invalid_api_key"

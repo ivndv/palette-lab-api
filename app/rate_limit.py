@@ -13,6 +13,7 @@ from upstash_redis.errors import UpstashError
 
 from app.core.config import settings
 from app.core.upstash import obtener_upstash
+from app.errors import ApiError
 
 logger = logging.getLogger(__name__)
 
@@ -39,18 +40,20 @@ class Limitador:
 
             if settings.rate_limit_per_min > 0 and len(recientes) >= settings.rate_limit_per_min:
                 espera = max(1, int(60 - (ahora - recientes[0])) + 1)
-                raise HTTPException(
+                raise ApiError(
                     status_code=429,
-                    detail="Demasiadas peticiones. Inténtalo más tarde.",
+                    code="rate_limited",
+                    message="Demasiadas peticiones. Inténtalo más tarde.",
                     headers={"Retry-After": str(espera)},
                 )
 
             # 3. Comprueba la ventana diaria
             if settings.rate_limit_per_day > 0 and len(eventos) >= settings.rate_limit_per_day:
                 espera = max(1, int(86_400 - (ahora - eventos[0])) + 1)
-                raise HTTPException(
+                raise ApiError(
                     status_code=429,
-                    detail="Límite diario alcanzado.",
+                    code="daily_limit",
+                    message="Límite diario alcanzado.",
                     headers={"Retry-After": str(espera)},
                 )
 
@@ -89,11 +92,12 @@ def _crear_limitadores(redis) -> tuple[Ratelimit, Ratelimit, Ratelimit]:
     )
 
 
-def _rechazar(mensaje: str, respuesta: Response) -> None:
+def _rechazar(mensaje: str, respuesta: Response, codigo: str) -> None:
     espera = max(1, int(ceil(respuesta.reset - time())))
-    raise HTTPException(
+    raise ApiError(
         status_code=429,
-        detail=mensaje,
+        code=codigo,
+        message=mensaje,
         headers={"Retry-After": str(espera)},
     )
 
@@ -115,17 +119,18 @@ async def _limitar_upstash(clave: str) -> None:
 
     respuesta_minuto = await _consumir(minuto, clave)
     if not respuesta_minuto.allowed:
-        _rechazar("Demasiadas peticiones. Inténtalo más tarde.", respuesta_minuto)
+        _rechazar("Demasiadas peticiones. Inténtalo más tarde.", respuesta_minuto, "rate_limited")
 
     respuesta_dia = await _consumir(dia, clave)
     if not respuesta_dia.allowed:
-        _rechazar("Límite diario alcanzado.", respuesta_dia)
+        _rechazar("Límite diario alcanzado.", respuesta_dia, "daily_limit")
 
     respuesta_global = await _consumir(global_dia, "global")
     if not respuesta_global.allowed:
         _rechazar(
             "El servicio alcanzó su límite diario. Inténtalo de nuevo mañana.",
             respuesta_global,
+            "global_daily_limit",
         )
 
 

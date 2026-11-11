@@ -81,6 +81,34 @@ palette-lab-api/
 - Los prefijos de llaves son contrato operativo: `palette:<env>:rl:*` y `palette:<env>:cache:recipe:*`.
 - `MOCK_AI=true` **solo** en local y en tests; nunca en producción.
 
+### 5.3 Contrato de error
+
+Todo error HTTP sale con `code`, `message` y `detail`:
+
+```json
+{ "code": "prompt_too_long", "message": "La descripción es demasiado larga.", "detail": "La descripción es demasiado larga." }
+```
+
+`code` es estable y agnóstico del idioma; `message` va en español. El BFF y el frontend traducen por `code` y usan `message` como respaldo.
+
+| code | HTTP | Cuándo |
+| :--- | :--- | :--- |
+| `invalid_api_key` | 401 | `X-API-Key` inválida |
+| `prompt_empty` | 400 | prompt vacío o en blanco |
+| `prompt_too_long` | 400 | supera `max_prompt_length` |
+| `validation_error` | 422 | payload inválido (Pydantic) |
+| `rate_limited` | 429 | límite por minuto |
+| `daily_limit` | 429 | límite diario |
+| `global_daily_limit` | 429 | límite global diario |
+| `ai_rate_limited` | 429 | Groq devolvió 429 |
+| `ai_timeout` | 504 | Groq no respondió a tiempo |
+| `ai_unavailable` | 503 | no se pudo conectar con Groq |
+| `ai_bad_request` | 502 | Groq rechazó la petición |
+| `ai_invalid_recipe` | 502 | receta inválida |
+| `ai_error` | 502 | fallo inesperado |
+
+Se implementa con `ApiError` (`app/errors.py`) y handlers globales en `app/main.py`; no uses `HTTPException` directo para errores de negocio.
+
 ## 6. Variables de entorno
 
 Todas viven en `.env` (ignorado por Git); los nombres válidos están en `.env.example`.

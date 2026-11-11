@@ -2,8 +2,11 @@ import asyncio
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.config import settings
 from app.core.upstash import cerrar_upstash, obtener_upstash
@@ -34,6 +37,36 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="palette-lab-api", version="0.1.0", lifespan=lifespan)
+
+
+# Contrato de error: todo error HTTP sale con code, message y detail
+@app.exception_handler(StarletteHTTPException)
+async def http_error_handler(_request: Request, exc: StarletteHTTPException) -> JSONResponse:
+    code = getattr(exc, "code", "http_error")
+    message = exc.detail if isinstance(exc.detail, str) else "Error de la petición."
+
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"code": code, "message": message, "detail": exc.detail},
+        headers=exc.headers,
+    )
+
+
+# 422 de FastAPI: mismo contrato, con los detalles de validación
+@app.exception_handler(RequestValidationError)
+async def validation_error_handler(
+    _request: Request,
+    exc: RequestValidationError,
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=422,
+        content={
+            "code": "validation_error",
+            "message": "La petición no es válida.",
+            "detail": exc.errors(),
+        },
+    )
+
 
 # CORS: solo los orígenes de confianza.
 # El front llama desde el BFF de Cloudflare Pages, así que esto es defensivo.
