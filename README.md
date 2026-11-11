@@ -84,7 +84,7 @@ Si `PALETTE_LAB_API_KEY` está vacío, el header no se exige. Eso es solo para d
 
 ## Despliegue
 
-El servicio se encuentra desplegado en **Dokploy** y se publica a través de Cloudflare Tunnel. Puedes consultar la documentación aquí: [Palette Lab API](https://api-palettelab.fluxdv.icu/docs)
+El servicio se encuentra desplegado en **Dokploy** y se publica a través de Cloudflare Tunnel. Puedes consultar la documentación aquí: [Palette Lab API](https://palette-lab-api.liuma.app/docs)
 
 ## Licencia
 
