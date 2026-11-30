@@ -5,6 +5,7 @@
 **palette-lab-api** es un microservicio en **Python (FastAPI)** que convierte una descripción en lenguaje natural en una **receta de paleta**: color base, armonía, tono y etiqueta.
 
 - **Propósito:** aislar la clave de IA y la llamada al modelo del BFF de Palette Lab.
+- **Dominio en producción:** [https://palette-lab-api.liuma.app](https://palette-lab-api.liuma.app)
 - **Consumidor único:** `functions/api/interpret.ts` (Cloudflare Pages), vía `POST /interpret`.
 - **La IA no genera la paleta completa:** solo elige base, armonía y tono. Los cinco colores los deriva el motor determinista del frontend.
 - **Documentación de arquitectura:** [`docs/diseno-y-arquitectura.md`](docs/diseno-y-arquitectura.md).
@@ -65,6 +66,19 @@ palette-lab-api/
 
 ## 5. Arquitectura y flujo de datos
 
+| Dimensión | Valor |
+| :--- | :--- |
+| **Tipo de aplicación** | API REST (FastAPI, Docker/Dokploy) |
+| **Arquitectura** | Capas `dependencies → services` + cache/rate limit |
+| **Modelo de datos** | Stateless; caché en Upstash (fallback memoria) |
+| **Renderizado** | No aplica (API) |
+| **Estado** | No aplica (stateless) |
+| **i18n** | No aplica (API; mensajes en español) |
+| **Auth** | `X-API-Key` |
+| **Rate limiting** | Por minuto, por día y global |
+| **Validación** | Pydantic + OpenAPI |
+| **Migraciones** | No aplica (sin DB) |
+
 ### 5.1 Flujo de una interpretación
 
 1. El BFF envía `POST /interpret` con la descripción del usuario y la cabecera `X-API-Key`.
@@ -74,40 +88,9 @@ palette-lab-api/
 5. Si no hay cache, `services/ia.py` llama a Groq con JSON estricto y el prompt de sistema.
 6. La respuesta se valida con Pydantic y solo entonces sale como receta (`base`, `mode`, `tone`, `label`).
 
-### 5.2 Cache y rate limit
+### 5.2 Contrato de error
 
-- El cache usa **hash del prompt normalizado**: mismo texto → misma receta sin llamar a Groq.
-- Si Upstash falla, se degrada a memoria (con un único warning).
-- Los prefijos de llaves son contrato operativo: `palette:<env>:rl:*` y `palette:<env>:cache:recipe:*`.
-- `MOCK_AI=true` **solo** en local y en tests; nunca en producción.
-
-### 5.3 Contrato de error
-
-Todo error HTTP sale con `code`, `message` y `detail`:
-
-```json
-{ "code": "prompt_too_long", "message": "La descripción es demasiado larga.", "detail": "La descripción es demasiado larga." }
-```
-
-`code` es estable y agnóstico del idioma; `message` va en español. El BFF y el frontend traducen por `code` y usan `message` como respaldo.
-
-| code | HTTP | Cuándo |
-| :--- | :--- | :--- |
-| `invalid_api_key` | 401 | `X-API-Key` inválida |
-| `prompt_empty` | 400 | prompt vacío o en blanco |
-| `prompt_too_long` | 400 | supera `max_prompt_length` |
-| `validation_error` | 422 | payload inválido (Pydantic) |
-| `rate_limited` | 429 | límite por minuto |
-| `daily_limit` | 429 | límite diario |
-| `global_daily_limit` | 429 | límite global diario |
-| `ai_rate_limited` | 429 | Groq devolvió 429 |
-| `ai_timeout` | 504 | Groq no respondió a tiempo |
-| `ai_unavailable` | 503 | no se pudo conectar con Groq |
-| `ai_bad_request` | 502 | Groq rechazó la petición |
-| `ai_invalid_recipe` | 502 | receta inválida |
-| `ai_error` | 502 | fallo inesperado |
-
-Se implementa con `ApiError` (`app/errors.py`) y handlers globales en `app/main.py`; no uses `HTTPException` directo para errores de negocio.
+El contrato completo (códigos, HTTP y mensajes) está en `docs/API.md`.
 
 ## 6. Variables de entorno
 
@@ -181,3 +164,10 @@ Swagger: `http://localhost:8010/docs`.
 - El desarrollo va en `develop`; el merge a `main` solo se hace tras aprobación.
 - Mensajes de commit con *Conventional Commits*, en minúsculas y español (`feat: …`, `fix: …`, `chore: …`).
 - El despliegue es con **Docker / Dokploy**, escuchando en el puerto 8000.
+
+## 10. CI/CD
+
+- **Disparadores:** `push` y `pull_request` a `main`/`develop`; `concurrency` con cancelación de ejecuciones previas.
+- **Jobs (`.github/workflows/ci-cd.yml`):** `api` → `deploy`.
+  - `deploy` dispara el webhook de **Dokploy** por HTTPS con un Service Token de Cloudflare Access (sin SSH), solo en `push` a `main` y con todo verde.
+- **Escaneo de secretos:** `gitleaks` (workflow reutilizable `ivndv/.github`).
